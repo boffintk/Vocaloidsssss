@@ -1,0 +1,83 @@
+using UnityEngine;
+
+public class VocaloidBase : MonoBehaviour
+{
+    [Header("Configuración de Personaje")]
+    public string nombreVocaloid;
+    public string tagComidaFavorita; // "Baguette" para Teto, "Cebollin" para Miku
+
+    [Header("Movimiento y Stamina")]
+    public float walkSpeed = 6f;
+    public float runSpeed = 12f;
+    public float stamina = 100f;
+    private float currentStamina;
+
+    private CharacterController controller;
+    private Vector3 velocity;
+    public Transform playerCamera;
+
+    void Start() {
+        controller = GetComponent<CharacterController>();
+        currentStamina = stamina;
+        Cursor.lockState = CursorLockMode.Locked;
+    }
+
+    void Update() {
+        Moverse();
+        GirarCamara();
+    }
+
+    void Moverse() {
+        float x = Input.GetAxis("Horizontal");
+        float z = Input.GetAxis("Vertical");
+
+        bool estaCorriendo = Input.GetKey(KeyCode.LeftShift) && currentStamina > 0;
+        float speed = estaCorriendo ? runSpeed : walkSpeed;
+
+        // Lógica de Stamina
+        if (estaCorriendo) currentStamina -= 15f * Time.deltaTime;
+        else currentStamina = Mathf.Min(stamina, currentStamina + 10f * Time.deltaTime);
+
+        Vector3 move = transform.right * x + transform.forward * z;
+        controller.Move(move * speed * Time.deltaTime);
+
+        // Gravedad simple
+        velocity.y += -9.81f * Time.deltaTime;
+        controller.Move(velocity * Time.deltaTime);
+    }
+
+    void GirarCamara() {
+        float mouseX = Input.GetAxis("Mouse X") * 2f;
+        transform.Rotate(Vector3.up * mouseX);
+    }
+
+    // Detección de comida
+    private void OnTriggerEnter(Collider other) {
+        if (other.CompareTag(tagComidaFavorita)) {
+            Destroy(other.gameObject);
+            Debug.Log(nombreVocaloid + " recolectó su comida!");
+        }
+    }
+}
+using UnityEngine;
+using UnityEngine.AI;
+
+public class ComidaEscurridiza : MonoBehaviour {
+    public NavMeshAgent agent;
+    public float radioDeteccion = 15f;
+
+    void Update() {
+        // Busca al jugador más cercano
+        GameObject jugador = GameObject.FindWithTag("Player"); 
+        if (jugador != null) {
+            float distancia = Vector3.Distance(transform.position, jugador.transform.position);
+
+            if (distancia < radioDeteccion) {
+                // Calcula dirección opuesta al jugador
+                Vector3 direccionHuida = transform.position - jugador.transform.position;
+                Vector3 destino = transform.position + direccionHuida;
+                agent.SetDestination(destino);
+            }
+        }
+    }
+}
