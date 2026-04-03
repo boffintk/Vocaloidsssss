@@ -1,189 +1,137 @@
 <!DOCTYPE html>
-<html lang="es">
+<html>
 <head>
-    <meta charset="UTF-8">
-    <title>Vocaloid Mansion: Baguette Hunt</title>
+    <title>Vocaloid Mansion 3D</title>
     <style>
-        body { margin: 0; overflow: hidden; font-family: sans-serif; }
-        #ui {
-            position: absolute; top: 20px; left: 20px; color: white;
-            text-shadow: 2px 2px 4px #000; pointer-events: none;
-        }
-        #stamina-bar {
-            width: 200px; height: 20px; background: rgba(0,0,0,0.5);
-            border: 2px solid white; margin-top: 10px;
-        }
-        #stamina-fill { width: 100%; height: 100%; background: #00ffcc; transition: width 0.1s; }
-        #timer { font-size: 24px; font-weight: bold; }
-        #crosshair {
-            position: absolute; top: 50%; left: 50%;
-            width: 10px; height: 10px; border: 2px solid white;
-            border-radius: 50%; transform: translate(-50%, -50%);
-        }
-        #instructions {
-            position: absolute; bottom: 20px; width: 100%; text-align: center;
-            color: white; background: rgba(0,0,0,0.3);
-        }
+        body { margin: 0; overflow: hidden; background: #000; }
+        #ui { position: absolute; top: 10px; left: 10px; color: #0f0; font-family: monospace; pointer-events: none; }
+        #stamina-bar { width: 200px; height: 10px; border: 1px solid #0f0; margin-top: 5px; }
+        #stamina-fill { height: 100%; background: #0f0; width: 100%; }
     </style>
 </head>
 <body>
+    <div id="ui">
+        <div>VOCALOID: TETO</div>
+        <div>TIEMPO: <span id="timer">06:00</span></div>
+        <div>BAGUETTES: <span id="score">0</span>/5</div>
+        <div id="stamina-bar"><div id="stamina-fill"></div></div>
+    </div>
 
-<div id="ui">
-    <div id="timer">Tiempo: 06:00</div>
-    <div>Baguettes restantes: <span id="count">5</span></div>
-    <div id="stamina-bar"><div id="stamina-fill"></div></div>
-    <div id="char-name">Vocaloid: Teto</div>
-</div>
-<div id="crosshair"></div>
-<div id="instructions">Click para jugar | WASD: Mover | SHIFT: Correr | ESPACIO: Saltar | ESC: Salir</div>
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
 
-<script type="importmap">
-    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
-</script>
+    <script type="module">
+        import * as THREE from 'three';
 
-<script type="module">
-    import * as THREE from 'three';
+        // --- ESCENA Y CÁMARA ---
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.Fog(0x000000, 1, 50);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
 
-    // --- CONFIGURACIÓN BÁSICA ---
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x111122); // Noche oscura
-    scene.fog = new THREE.Fog(0x111122, 10, 50);
+        // --- LUZ ---
+        const light = new THREE.PointLight(0xffffff, 1, 100);
+        light.position.set(0, 5, 0);
+        scene.add(light);
+        scene.add(new THREE.AmbientLight(0x222222));
 
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.shadowMap.enabled = true;
-    document.body.appendChild(renderer.domElement);
+        // --- MANSIÓN (PISO Y PAREDES) ---
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), new THREE.MeshStandardMaterial({color: 0x111111}));
+        floor.rotation.x = -Math.PI/2;
+        scene.add(floor);
 
-    // --- LUCES ---
-    const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
-    scene.add(ambientLight);
-    const sunLight = new THREE.PointLight(0xffffff, 1, 100);
-    sunLight.position.set(10, 20, 10);
-    sunLight.castShadow = true;
-    scene.add(sunLight);
-
-    // --- EL MUNDO (MANSIÓN) ---
-    // Suelo gigante
-    const floorGeo = new THREE.PlaneGeometry(200, 200);
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    scene.add(floor);
-
-    // Paredes de la "Mansión" (Generadas aleatoriamente)
-    for(let i=0; i<40; i++) {
-        const wallGeo = new THREE.BoxGeometry(10, 15, 1);
-        const wallMat = new THREE.MeshStandardMaterial({ color: 0x442222 });
-        const wall = new THREE.Mesh(wallGeo, wallMat);
-        wall.position.set(Math.random()*100-50, 7.5, Math.random()*100-50);
-        wall.rotation.y = Math.random() * Math.PI;
-        wall.castShadow = true;
-        scene.add(wall);
-    }
-
-    // --- PERSONAJE ---
-    const player = new THREE.Group();
-    scene.add(player);
-    player.position.y = 2;
-    camera.position.set(0, 1.6, 0); // Altura de los ojos
-    player.add(camera);
-
-    // --- BOTS (BAGUETTES) ---
-    const baguettes = [];
-    const baguetteGeo = new THREE.CapsuleGeometry(0.2, 0.8, 4, 8);
-    const baguetteMat = new THREE.MeshStandardMaterial({ color: 0xedc9af }); // Color pan
-
-    for(let i=0; i<5; i++) {
-        const b = new THREE.Mesh(baguetteGeo, baguetteMat);
-        b.position.set(Math.random()*80-40, 0.5, Math.random()*80-40);
-        scene.add(b);
-        baguettes.push({ mesh: b, vel: new THREE.Vector3() });
-    }
-
-    // --- LÓGICA DE JUEGO ---
-    let stamina = 100;
-    let timeLeft = 360;
-    let keys = {};
-    let isLocked = false;
-
-    // Controles
-    document.addEventListener('keydown', (e) => keys[e.code] = true);
-    document.addEventListener('keyup', (e) => keys[e.code] = false);
-    renderer.domElement.addEventListener('click', () => renderer.domElement.requestPointerLock());
-    
-    document.addEventListener('pointerlockchange', () => {
-        isLocked = document.pointerLockElement === renderer.domElement;
-    });
-
-    document.addEventListener('mousemove', (e) => {
-        if (!isLocked) return;
-        player.rotation.y -= e.movementX * 0.002;
-        camera.rotation.x -= e.movementY * 0.002;
-        camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
-    });
-
-    function update() {
-        if (!isLocked) return;
-
-        // Movimiento y Stamina
-        let speed = 0.15;
-        if (keys['ShiftLeft'] && stamina > 0) {
-            speed = 0.3;
-            stamina -= 0.5;
-        } else {
-            stamina = Math.min(100, stamina + 0.2);
+        // Crear algunas paredes simples
+        for(let i=0; i<20; i++) {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(5, 4, 1), new THREE.MeshStandardMaterial({color: 0x331111}));
+            wall.position.set(Math.random()*40-20, 2, Math.random()*40-20);
+            scene.add(wall);
         }
-        document.getElementById('stamina-fill').style.width = stamina + "%";
 
-        const direction = new THREE.Vector3();
-        if (keys['KeyW']) direction.z -= 1;
-        if (keys['KeyS']) direction.z += 1;
-        if (keys['KeyA']) direction.x -= 1;
-        if (keys['KeyD']) direction.x += 1;
+        // --- JUGADOR Y CONTROLES ---
+        const player = new THREE.Group();
+        player.add(camera);
+        scene.add(player);
+        player.position.set(0, 1.6, 0);
 
-        direction.applyQuaternion(player.quaternion).normalize();
-        player.position.addScaledVector(direction, speed);
+        let move = { w: false, a: false, s: false, d: false, shift: false };
+        let stamina = 100;
+        let score = 0;
+        let timeLeft = 360;
 
-        // IA de las Baguettes (Escapar)
-        baguettes.forEach(b => {
-            const dist = b.mesh.position.distanceTo(player.position);
-            if (dist < 10) {
-                const escapeDir = b.mesh.position.clone().sub(player.position).normalize();
-                b.mesh.position.addScaledVector(escapeDir, 0.1);
-            }
-            // Colisión (Recolectar)
-            if (dist < 1.5) {
-                b.mesh.position.y = -100; // "Eliminar"
-                const count = document.querySelectorAll('#count')[0];
-                count.innerText = parseInt(count.innerText) - 1;
+        document.addEventListener('keydown', (e) => { 
+            if(e.code === 'KeyW') move.w = true;
+            if(e.code === 'KeyS') move.s = true;
+            if(e.code === 'KeyA') move.a = true;
+            if(e.code === 'KeyD') move.d = true;
+            if(e.shiftKey) move.shift = true;
+        });
+        document.addEventListener('keyup', (e) => { 
+            if(e.code === 'KeyW') move.w = false;
+            if(e.code === 'KeyS') move.s = false;
+            if(e.code === 'KeyA') move.a = false;
+            if(e.code === 'KeyD') move.d = false;
+            if(!e.shiftKey) move.shift = false;
+        });
+
+        // Click para activar movimiento de cámara (Pointer Lock)
+        renderer.domElement.onclick = () => renderer.domElement.requestPointerLock();
+        document.addEventListener('mousemove', (e) => {
+            if(document.pointerLockElement === renderer.domElement) {
+                player.rotation.y -= e.movementX * 0.003;
             }
         });
 
-        // Tiempo
-        timeLeft -= 1/60;
-        const mins = Math.floor(timeLeft / 60);
-        const secs = Math.floor(timeLeft % 60);
-        document.getElementById('timer').innerText = `Tiempo: ${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}`;
+        // --- BAGUETTES (BOTS) ---
+        const baguettes = [];
+        for(let i=0; i<5; i++) {
+            const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.5, 4, 8), new THREE.MeshStandardMaterial({color: 0xffcc99}));
+            b.position.set(Math.random()*30-15, 0.5, Math.random()*30-15);
+            scene.add(b);
+            baguettes.push(b);
+        }
 
-        if (timeLeft <= 0) alert("¡Perdiste! Se acabó el tiempo.");
-    }
+        // --- LOOP DE ANIMACIÓN ---
+        function animate() {
+            requestAnimationFrame(animate);
 
-    function animate() {
-        requestAnimationFrame(animate);
-        update();
-        renderer.render(scene, camera);
-    }
+            // Lógica de Movimiento
+            let speed = move.shift && stamina > 0 ? 0.2 : 0.1;
+            if(move.shift && stamina > 0) stamina -= 0.4;
+            else if(stamina < 100) stamina += 0.2;
 
-    animate();
+            document.getElementById('stamina-fill').style.width = stamina + "%";
 
-    // Ajuste de ventana
-    window.addEventListener('resize', () => {
-        camera.aspect = window.innerWidth / window.innerHeight;
-        camera.updateProjectionMatrix();
-        renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-</script>
+            if(move.w) player.translateZ(-speed);
+            if(move.s) player.translateZ(speed);
+            if(move.a) player.translateX(-speed);
+            if(move.d) player.translateX(speed);
+
+            // IA de Baguettes escapando
+            baguettes.forEach(b => {
+                let dist = b.position.distanceTo(player.position);
+                if(dist < 5) {
+                    let dir = b.position.clone().sub(player.position).normalize();
+                    b.position.addScaledVector(dir, 0.05);
+                }
+                if(dist < 1) {
+                    b.position.y = -10; // "Atrapada"
+                    score++;
+                    document.getElementById('score').innerText = score;
+                }
+            });
+
+            // Tiempo
+            timeLeft -= 1/60;
+            let m = Math.floor(timeLeft/60);
+            let s = Math.floor(timeLeft%60);
+            document.getElementById('timer').innerText = `${m}:${s < 10 ? '0'+s : s}`;
+
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
 </body>
 </html>
