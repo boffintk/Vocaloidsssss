@@ -1,83 +1,189 @@
-using UnityEngine;
-
-public class VocaloidBase : MonoBehaviour
-{
-    [Header("Configuración de Personaje")]
-    public string nombreVocaloid;
-    public string tagComidaFavorita; // "Baguette" para Teto, "Cebollin" para Miku
-
-    [Header("Movimiento y Stamina")]
-    public float walkSpeed = 6f;
-    public float runSpeed = 12f;
-    public float stamina = 100f;
-    private float currentStamina;
-
-    private CharacterController controller;
-    private Vector3 velocity;
-    public Transform playerCamera;
-
-    void Start() {
-        controller = GetComponent<CharacterController>();
-        currentStamina = stamina;
-        Cursor.lockState = CursorLockMode.Locked;
-    }
-
-    void Update() {
-        Moverse();
-        GirarCamara();
-    }
-
-    void Moverse() {
-        float x = Input.GetAxis("Horizontal");
-        float z = Input.GetAxis("Vertical");
-
-        bool estaCorriendo = Input.GetKey(KeyCode.LeftShift) && currentStamina > 0;
-        float speed = estaCorriendo ? runSpeed : walkSpeed;
-
-        // Lógica de Stamina
-        if (estaCorriendo) currentStamina -= 15f * Time.deltaTime;
-        else currentStamina = Mathf.Min(stamina, currentStamina + 10f * Time.deltaTime);
-
-        Vector3 move = transform.right * x + transform.forward * z;
-        controller.Move(move * speed * Time.deltaTime);
-
-        // Gravedad simple
-        velocity.y += -9.81f * Time.deltaTime;
-        controller.Move(velocity * Time.deltaTime);
-    }
-
-    void GirarCamara() {
-        float mouseX = Input.GetAxis("Mouse X") * 2f;
-        transform.Rotate(Vector3.up * mouseX);
-    }
-
-    // Detección de comida
-    private void OnTriggerEnter(Collider other) {
-        if (other.CompareTag(tagComidaFavorita)) {
-            Destroy(other.gameObject);
-            Debug.Log(nombreVocaloid + " recolectó su comida!");
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Vocaloid Mansion: Baguette Hunt</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: sans-serif; }
+        #ui {
+            position: absolute; top: 20px; left: 20px; color: white;
+            text-shadow: 2px 2px 4px #000; pointer-events: none;
         }
+        #stamina-bar {
+            width: 200px; height: 20px; background: rgba(0,0,0,0.5);
+            border: 2px solid white; margin-top: 10px;
+        }
+        #stamina-fill { width: 100%; height: 100%; background: #00ffcc; transition: width 0.1s; }
+        #timer { font-size: 24px; font-weight: bold; }
+        #crosshair {
+            position: absolute; top: 50%; left: 50%;
+            width: 10px; height: 10px; border: 2px solid white;
+            border-radius: 50%; transform: translate(-50%, -50%);
+        }
+        #instructions {
+            position: absolute; bottom: 20px; width: 100%; text-align: center;
+            color: white; background: rgba(0,0,0,0.3);
+        }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="timer">Tiempo: 06:00</div>
+    <div>Baguettes restantes: <span id="count">5</span></div>
+    <div id="stamina-bar"><div id="stamina-fill"></div></div>
+    <div id="char-name">Vocaloid: Teto</div>
+</div>
+<div id="crosshair"></div>
+<div id="instructions">Click para jugar | WASD: Mover | SHIFT: Correr | ESPACIO: Saltar | ESC: Salir</div>
+
+<script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+
+    // --- CONFIGURACIÓN BÁSICA ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111122); // Noche oscura
+    scene.fog = new THREE.Fog(0x111122, 10, 50);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // --- LUCES ---
+    const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+    scene.add(ambientLight);
+    const sunLight = new THREE.PointLight(0xffffff, 1, 100);
+    sunLight.position.set(10, 20, 10);
+    sunLight.castShadow = true;
+    scene.add(sunLight);
+
+    // --- EL MUNDO (MANSIÓN) ---
+    // Suelo gigante
+    const floorGeo = new THREE.PlaneGeometry(200, 200);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Paredes de la "Mansión" (Generadas aleatoriamente)
+    for(let i=0; i<40; i++) {
+        const wallGeo = new THREE.BoxGeometry(10, 15, 1);
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x442222 });
+        const wall = new THREE.Mesh(wallGeo, wallMat);
+        wall.position.set(Math.random()*100-50, 7.5, Math.random()*100-50);
+        wall.rotation.y = Math.random() * Math.PI;
+        wall.castShadow = true;
+        scene.add(wall);
     }
-}
-using UnityEngine;
-using UnityEngine.AI;
 
-public class ComidaEscurridiza : MonoBehaviour {
-    public NavMeshAgent agent;
-    public float radioDeteccion = 15f;
+    // --- PERSONAJE ---
+    const player = new THREE.Group();
+    scene.add(player);
+    player.position.y = 2;
+    camera.position.set(0, 1.6, 0); // Altura de los ojos
+    player.add(camera);
 
-    void Update() {
-        // Busca al jugador más cercano
-        GameObject jugador = GameObject.FindWithTag("Player"); 
-        if (jugador != null) {
-            float distancia = Vector3.Distance(transform.position, jugador.transform.position);
+    // --- BOTS (BAGUETTES) ---
+    const baguettes = [];
+    const baguetteGeo = new THREE.CapsuleGeometry(0.2, 0.8, 4, 8);
+    const baguetteMat = new THREE.MeshStandardMaterial({ color: 0xedc9af }); // Color pan
 
-            if (distancia < radioDeteccion) {
-                // Calcula dirección opuesta al jugador
-                Vector3 direccionHuida = transform.position - jugador.transform.position;
-                Vector3 destino = transform.position + direccionHuida;
-                agent.SetDestination(destino);
+    for(let i=0; i<5; i++) {
+        const b = new THREE.Mesh(baguetteGeo, baguetteMat);
+        b.position.set(Math.random()*80-40, 0.5, Math.random()*80-40);
+        scene.add(b);
+        baguettes.push({ mesh: b, vel: new THREE.Vector3() });
+    }
+
+    // --- LÓGICA DE JUEGO ---
+    let stamina = 100;
+    let timeLeft = 360;
+    let keys = {};
+    let isLocked = false;
+
+    // Controles
+    document.addEventListener('keydown', (e) => keys[e.code] = true);
+    document.addEventListener('keyup', (e) => keys[e.code] = false);
+    renderer.domElement.addEventListener('click', () => renderer.domElement.requestPointerLock());
+    
+    document.addEventListener('pointerlockchange', () => {
+        isLocked = document.pointerLockElement === renderer.domElement;
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (!isLocked) return;
+        player.rotation.y -= e.movementX * 0.002;
+        camera.rotation.x -= e.movementY * 0.002;
+        camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
+    });
+
+    function update() {
+        if (!isLocked) return;
+
+        // Movimiento y Stamina
+        let speed = 0.15;
+        if (keys['ShiftLeft'] && stamina > 0) {
+            speed = 0.3;
+            stamina -= 0.5;
+        } else {
+            stamina = Math.min(100, stamina + 0.2);
+        }
+        document.getElementById('stamina-fill').style.width = stamina + "%";
+
+        const direction = new THREE.Vector3();
+        if (keys['KeyW']) direction.z -= 1;
+        if (keys['KeyS']) direction.z += 1;
+        if (keys['KeyA']) direction.x -= 1;
+        if (keys['KeyD']) direction.x += 1;
+
+        direction.applyQuaternion(player.quaternion).normalize();
+        player.position.addScaledVector(direction, speed);
+
+        // IA de las Baguettes (Escapar)
+        baguettes.forEach(b => {
+            const dist = b.mesh.position.distanceTo(player.position);
+            if (dist < 10) {
+                const escapeDir = b.mesh.position.clone().sub(player.position).normalize();
+                b.mesh.position.addScaledVector(escapeDir, 0.1);
             }
-        }
+            // Colisión (Recolectar)
+            if (dist < 1.5) {
+                b.mesh.position.y = -100; // "Eliminar"
+                const count = document.querySelectorAll('#count')[0];
+                count.innerText = parseInt(count.innerText) - 1;
+            }
+        });
+
+        // Tiempo
+        timeLeft -= 1/60;
+        const mins = Math.floor(timeLeft / 60);
+        const secs = Math.floor(timeLeft % 60);
+        document.getElementById('timer').innerText = `Tiempo: ${mins.toString().padStart(2,'0')}:${secs.toString().padStart(2,'0')}`;
+
+        if (timeLeft <= 0) alert("¡Perdiste! Se acabó el tiempo.");
     }
-}
+
+    function animate() {
+        requestAnimationFrame(animate);
+        update();
+        renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // Ajuste de ventana
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+</script>
+</body>
+</html>
